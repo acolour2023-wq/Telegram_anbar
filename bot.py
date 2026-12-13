@@ -94,8 +94,12 @@ SEARCH_SESSIONS = {}
 # Təkrar axtarışları izləmək üçün (chat_id:query_norm -> {"user_name": ..., "time": ...})
 RECENT_QUERIES = {}
 
-# Barkod Kamera Skaneri WebApp URL (Render üzərindən)
-SCANNER_URL = os.environ.get("SCANNER_URL", "https://telegram-anbar-11y6.onrender.com/scanner")
+# Barkod Kamera Skaneri WebApp URL (Render üzərindən - RENDER_EXTERNAL_URL varsa avtomatik uyğunlaşır)
+_RENDER_EXT_URL = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+SCANNER_URL = (
+    os.environ.get("SCANNER_URL", "").strip()
+    or (f"{_RENDER_EXT_URL}/scanner" if _RENDER_EXT_URL else "https://telegram-anbar-zyfx.onrender.com/scanner")
+)
 
 # Dore Group MMC Qrup ID-si (Səhər salamlama və bildirişlər üçün)
 GROUP_CHAT_ID = os.environ.get("GROUP_CHAT_ID", "-1003749180365")

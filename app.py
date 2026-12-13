@@ -2,8 +2,47 @@ import os
 import threading
 import time
 import socket
+import urllib.parse
+import requests
 from flask import Flask, render_template_string, jsonify, request
 import bot
+
+KEEP_ALIVE_STATE = {
+    "target_url": "",
+    "last_ping_ts": 0,
+    "last_status": "init"
+}
+
+def get_external_health_url():
+    """Render serverinin xarici /health ünvanını avtomatik təyin edir"""
+    ext = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if not ext and getattr(bot, "SCANNER_URL", ""):
+        parsed = urllib.parse.urlparse(bot.SCANNER_URL)
+        if parsed.scheme and parsed.netloc:
+            ext = f"{parsed.scheme}://{parsed.netloc}"
+    if not ext:
+        ext = "https://telegram-anbar-zyfx.onrender.com"
+    return f"{ext}/health"
+
+def keep_alive_worker():
+    """Hər 8 dəqiqədən bir serverin xarici Render URL-nə GET sorğusu göndərərək 15 dəqiqəlik yuxu rejiminin qarşısını alır"""
+    target_url = get_external_health_url()
+    KEEP_ALIVE_STATE["target_url"] = target_url
+    bot.safe_print(f"♻️ 7/24 Self-Ping (Keep-Alive) aktivdir -> {target_url}")
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Cache-Control": "no-cache"
+    }
+    time.sleep(45)
+    while True:
+        try:
+            resp = requests.get(target_url, headers=headers, timeout=45)
+            KEEP_ALIVE_STATE["last_ping_ts"] = int(time.time())
+            KEEP_ALIVE_STATE["last_status"] = f"HTTP {resp.status_code}"
+        except Exception as e:
+            KEEP_ALIVE_STATE["last_ping_ts"] = int(time.time())
+            KEEP_ALIVE_STATE["last_status"] = f"err: {type(e).__name__}"
+        time.sleep(480)  # 8 dəqiqə (Render-in 15 dəqiqəlik spin-down həddindən təhlükəsiz dərəcədə qısa)
 
 def acquire_bot_lock():
     """Çoxlu Gunicorn worker-ləri olduqda eyni botun bir neçə dəfə işə düşməsinin (409 Conflict) qarşısını alır"""
@@ -19,6 +58,8 @@ if lock_socket is not None:
     bot.safe_print("🔒 Bot kilidi alındı. Telegram bot thread-i başladılır...")
     bot_thread = threading.Thread(target=bot.start_bot, daemon=True)
     bot_thread.start()
+    keepalive_thread = threading.Thread(target=keep_alive_worker, daemon=True)
+    keepalive_thread.start()
 else:
     bot.safe_print("⚠️ Bot artıq başqa prosesdə çalışır (409 Conflict-in qarşısı alındı).")
 
@@ -537,7 +578,8 @@ def health():
         "uptime": int(time.time() - start_time),
         "has_token": bool(bot.TELEGRAM_TOKEN),
         "token_len": len(bot.TELEGRAM_TOKEN or ""),
-        "matching_env_keys": matching_keys
+        "matching_env_keys": matching_keys,
+        "keep_alive": KEEP_ALIVE_STATE
     }), 200
 
 @app.route('/scanner')
